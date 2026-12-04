@@ -248,6 +248,7 @@ DATA_ROBOT_FAMILY = "Robot Family"
 DATA_ROBOT_PRODUCT_NAME = "Product Name"
 DATA_ROBOT_PRODUCT_DESCRIPTION = "Product Description"
 DATA_ROBOT_CLEAN_MODES = "Clean Modes"
+DATA_ROBOT_FEATURES = "Features"
 
 DATA_ROBOT_DETAILS = {
     "SERNUM": "Motor Unit Serial",

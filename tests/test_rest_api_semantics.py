@@ -495,8 +495,22 @@ async def test_load_clean_modes_failure_keeps_connection(payload):
 
     await api._load_clean_modes()
 
-    assert api.data == {}
+    assert "Clean Modes" not in api.data
     assert api.status == ConnectivityStatus.CONNECTED
+
+
+@pytest.mark.asyncio
+async def test_load_clean_modes_keeps_the_features_reply():
+    """The features reply stays in the API data, even with an unknown mode."""
+    payload = _features({"id": "291", "name": "Regular"}, {"id": "24", "name": "?"})
+    api = RestAPI(None, DummyConfigManager())
+    api._session = FakeSession(get_payload=payload)
+    api._status = ConnectivityStatus.CONNECTED
+
+    await api._load_clean_modes()
+
+    assert "Clean Modes" not in api.data
+    assert api.data["Features"] == payload["Data"]["features"]
 
 
 @pytest.mark.asyncio
