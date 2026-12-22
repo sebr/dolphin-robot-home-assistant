@@ -6,7 +6,6 @@ import pytest
 from homeassistant.components.number.const import SERVICE_SET_VALUE
 from homeassistant.const import ATTR_STATE, Platform
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import slugify
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -15,6 +14,7 @@ from custom_components.mydolphin_plus import _remove_old_cycle_time_entities
 from custom_components.mydolphin_plus.common.calculated_state import CalculatedState
 from custom_components.mydolphin_plus.common.consts import (
     ATTR_ACTIONS,
+    ATTR_ATTRIBUTES,
     DATA_KEY_CYCLE_TIME,
     DOMAIN,
 )
@@ -35,9 +35,12 @@ def _description() -> object:
 
 
 def _coordinator(
-    calculated_state: CalculatedState, cycle_time: int | None = 95
-) -> tuple[MyDolphinPlusCoordinator, list[int]]:
+    calculated_state: CalculatedState,
+    cycle_time: int | None = 95,
+    queued: int | None = None,
+) -> tuple[MyDolphinPlusCoordinator, list[int], list[int]]:
     sent = []
+    queued_sends = []
     cleaning_mode = {"mode": "all"}
 
     if cycle_time is not None:
@@ -52,13 +55,15 @@ def _coordinator(
             }
         },
         set_cycle_time=sent.append,
+        queue_cycle_time=queued_sends.append,
+        queued_cycle_time=queued,
     )
     coordinator._system_details = SimpleNamespace(
         is_updated=True, calculated_state=calculated_state
     )
     coordinator._build_data_mapping()
 
-    return coordinator, sent
+    return coordinator, sent, queued_sends
 
 
 def test_cycle_time_is_the_only_cycle_time_number() -> None:
@@ -70,14 +75,14 @@ def test_cycle_time_is_the_only_cycle_time_number() -> None:
 
 def test_cycle_time_shows_robot_cycle_time() -> None:
     """The state is the cycle time the robot reports."""
-    coordinator, _ = _coordinator(CalculatedState.OFF)
+    coordinator, _, _ = _coordinator(CalculatedState.OFF)
 
     assert coordinator.get_data(_description())[ATTR_STATE] == 95
 
 
 def test_cycle_time_is_unknown_without_report() -> None:
     """The state is unknown until the robot reports a cycle time."""
-    coordinator, _ = _coordinator(CalculatedState.OFF, cycle_time=None)
+    coordinator, _, _ = _coordinator(CalculatedState.OFF, cycle_time=None)
 
     assert coordinator.get_data(_description())[ATTR_STATE] is None
 
@@ -85,7 +90,7 @@ def test_cycle_time_is_unknown_without_report() -> None:
 @pytest.mark.parametrize("state", [CalculatedState.CLEANING, CalculatedState.INIT])
 async def test_set_cycle_time_while_running(state: CalculatedState) -> None:
     """A new cycle time goes to the robot while it cleans."""
-    coordinator, sent = _coordinator(state)
+    coordinator, sent, _ = _coordinator(state)
     action = coordinator.get_data(_description())[ATTR_ACTIONS][SERVICE_SET_VALUE]
 
     await action(_description(), 90.0)
@@ -93,15 +98,24 @@ async def test_set_cycle_time_while_running(state: CalculatedState) -> None:
     assert sent == [90]
 
 
-async def test_set_cycle_time_while_idle_fails() -> None:
-    """The robot ignores a new cycle time while idle, so say so."""
-    coordinator, sent = _coordinator(CalculatedState.OFF)
+async def test_set_cycle_time_while_idle_queues() -> None:
+    """A new cycle time set while idle is queued for the next clean."""
+    coordinator, sent, queued_sends = _coordinator(CalculatedState.OFF)
     action = coordinator.get_data(_description())[ATTR_ACTIONS][SERVICE_SET_VALUE]
 
-    with pytest.raises(ServiceValidationError):
-        await action(_description(), 90.0)
+    await action(_description(), 90.0)
 
     assert sent == []
+    assert queued_sends == [90]
+
+
+def test_cycle_time_number_flags_queued_time() -> None:
+    """The number entity says the shown time is queued, not yet on the robot."""
+    coordinator, _, _ = _coordinator(CalculatedState.OFF, queued=90)
+
+    data = coordinator.get_data(_description())
+
+    assert data[ATTR_ATTRIBUTES]["queued_for_next_clean"] is True
 
 
 async def test_old_cycle_time_entities_are_removed(hass: HomeAssistant) -> None:

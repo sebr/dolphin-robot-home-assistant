@@ -30,6 +30,7 @@ from ..common.consts import (
     AWS_REGION,
     CA_FILE_NAME,
     CYCLE_TIME_AFTER_START_TIMEOUT_SECONDS,
+    DATA_CYCLE_INFO_CLEANING_MODE,
     DATA_CYCLE_INFO_CLEANING_MODE_DURATION,
     DATA_FILTER_BAG_INDICATION_RESET_FBI_COMMAND,
     DATA_LED_ENABLE,
@@ -124,6 +125,9 @@ class AWSClient:
             # Clean mode of the last start from Home Assistant, and when it was
             self._started_mode: CleanModes | None = None
             self._started_at = 0.0
+
+            # Cycle time set while the robot is idle, sent when it starts
+            self._queued_cycle_time: int | None = None
 
             self._status = None
 
@@ -570,6 +574,17 @@ class AWSClient:
             DATA_SYSTEM_STATE_ROBOT_STATE
         )
 
+        # A cycle time queued while idle wins over the mode's own time
+        if robot_state == RobotState.INIT and self._queued_cycle_time is not None:
+            cycle_time = self._queued_cycle_time
+            self._queued_cycle_time = None
+            self._started_mode = None
+
+            _LOGGER.info(f"Send cycle time queued while idle, {cycle_time} minutes")
+            self.set_cycle_time(cycle_time)
+
+            return
+
         if self._started_mode is None or robot_state != RobotState.INIT:
             return
 
@@ -596,6 +611,25 @@ class AWSClient:
 
         _LOGGER.info(f"Set cycle time, Desired: {data}")
         self._send_desired_command(data)
+
+    @property
+    def queued_cycle_time(self) -> int | None:
+        """Cycle time waiting for the robot to start its next clean."""
+        return self._queued_cycle_time
+
+    def queue_cycle_time(self, cycle_time: int):
+        self._queued_cycle_time = cycle_time
+
+        # Show the queued time on the number entity until the robot reports
+        cycle_info = self.data.setdefault(DATA_SECTION_CYCLE_INFO, {})
+        cleaning_mode = cycle_info.setdefault(DATA_CYCLE_INFO_CLEANING_MODE, {})
+        cleaning_mode[DATA_CYCLE_INFO_CLEANING_MODE_DURATION] = cycle_time
+
+        _LOGGER.info(
+            f"Robot is idle, cycle time {cycle_time} minutes queued for its next clean"
+        )
+
+        self._on_data_update_callback()
 
     def set_led_mode(self, mode: int):
         data = self._get_led_settings(DATA_LED_MODE, mode)

@@ -25,7 +25,6 @@ from homeassistant.const import (
     SERVICE_TURN_ON,
 )
 from homeassistant.core import Event, callback
-from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.debounce import Debouncer
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
@@ -888,6 +887,9 @@ class MyDolphinPlusCoordinator(DataUpdateCoordinator):
 
         attributes = {}
 
+        if self._aws_client.queued_cycle_time is not None:
+            attributes["queued_for_next_clean"] = True
+
         if not cycle_time_minutes:
             cycle_time_minutes = None
             cycle_time_hours = None
@@ -1058,17 +1060,16 @@ class MyDolphinPlusCoordinator(DataUpdateCoordinator):
     async def _set_cycle_time(
         self, _entity_description: EntityDescription, cycle_time: float
     ):
-        # The robot ignores a new cycle time unless it is cleaning or starting up
-        if self._system_details.calculated_state not in (
+        if self._system_details.calculated_state in (
             CalculatedState.CLEANING,
             CalculatedState.INIT,
         ):
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="cycle_time_needs_cleaning",
-            )
+            self._aws_client.set_cycle_time(int(cycle_time))
 
-        self._aws_client.set_cycle_time(int(cycle_time))
+        else:
+            # The robot ignores a new cycle time while idle, so queue it and
+            # send it the moment it starts up for its next clean
+            self._aws_client.queue_cycle_time(int(cycle_time))
 
     async def _reset_filter_indicator(self, _entity_description: EntityDescription):
         _LOGGER.debug("Reset filter bag indicator")
