@@ -46,6 +46,8 @@ def _coordinator(
     if cycle_time is not None:
         cleaning_mode["cycleTime"] = cycle_time
 
+    entry_updates = []
+
     coordinator = MyDolphinPlusCoordinator.__new__(MyDolphinPlusCoordinator)
     coordinator._aws_client = SimpleNamespace(
         data={
@@ -61,9 +63,17 @@ def _coordinator(
     coordinator._system_details = SimpleNamespace(
         is_updated=True, calculated_state=calculated_state
     )
+    coordinator.config_entry = SimpleNamespace(options={})
+    coordinator.hass = SimpleNamespace(
+        config_entries=SimpleNamespace(
+            async_update_entry=lambda entry, **kwargs: entry_updates.append(
+                dict(kwargs.get("options", {}))
+            )
+        )
+    )
     coordinator._build_data_mapping()
 
-    return coordinator, sent, queued_sends
+    return coordinator, sent, queued_sends, entry_updates
 
 
 def test_cycle_time_is_the_only_cycle_time_number() -> None:
@@ -75,43 +85,65 @@ def test_cycle_time_is_the_only_cycle_time_number() -> None:
 
 def test_cycle_time_shows_robot_cycle_time() -> None:
     """The state is the cycle time the robot reports."""
-    coordinator, _, _ = _coordinator(CalculatedState.OFF)
+    coordinator, _, _, _ = _coordinator(CalculatedState.OFF)
 
     assert coordinator.get_data(_description())[ATTR_STATE] == 95
 
 
 def test_cycle_time_is_unknown_without_report() -> None:
     """The state is unknown until the robot reports a cycle time."""
-    coordinator, _, _ = _coordinator(CalculatedState.OFF, cycle_time=None)
+    coordinator, _, _, _ = _coordinator(CalculatedState.OFF, cycle_time=None)
 
     assert coordinator.get_data(_description())[ATTR_STATE] is None
 
 
 @pytest.mark.parametrize("state", [CalculatedState.CLEANING, CalculatedState.INIT])
 async def test_set_cycle_time_while_running(state: CalculatedState) -> None:
-    """A new cycle time goes to the robot while it cleans."""
-    coordinator, sent, _ = _coordinator(state)
+    """A new cycle time goes to the robot while it cleans, queue is cleared."""
+    coordinator, sent, _, entry_updates = _coordinator(state)
+    coordinator.config_entry.options = {"queued_cycle_time": 75}
     action = coordinator.get_data(_description())[ATTR_ACTIONS][SERVICE_SET_VALUE]
 
     await action(_description(), 90.0)
 
     assert sent == [90]
+    assert entry_updates == [{}]
+
+
+def test_queued_cycle_time_is_restored_on_startup() -> None:
+    """A queued time survives a restart: initialize queues it again."""
+    coordinator, _, queued_sends, _ = _coordinator(CalculatedState.OFF)
+    coordinator.config_entry.options = {"queued_cycle_time": 80}
+
+    coordinator._restore_queued_cycle_time()
+
+    assert queued_sends == [80]
+
+
+def test_queued_cycle_time_is_not_restored_without_option() -> None:
+    """Nothing is queued when the option is absent."""
+    coordinator, _, queued_sends, _ = _coordinator(CalculatedState.OFF)
+
+    coordinator._restore_queued_cycle_time()
+
+    assert queued_sends == []
 
 
 async def test_set_cycle_time_while_idle_queues() -> None:
     """A new cycle time set while idle is queued for the next clean."""
-    coordinator, sent, queued_sends = _coordinator(CalculatedState.OFF)
+    coordinator, sent, queued_sends, entry_updates = _coordinator(CalculatedState.OFF)
     action = coordinator.get_data(_description())[ATTR_ACTIONS][SERVICE_SET_VALUE]
 
     await action(_description(), 90.0)
 
     assert sent == []
     assert queued_sends == [90]
+    assert entry_updates == [{"queued_cycle_time": 90}]
 
 
 def test_cycle_time_number_flags_queued_time() -> None:
     """The number entity says the shown time is queued, not yet on the robot."""
-    coordinator, _, _ = _coordinator(CalculatedState.OFF, queued=90)
+    coordinator, _, _, _ = _coordinator(CalculatedState.OFF, queued=90)
 
     data = coordinator.get_data(_description())
 

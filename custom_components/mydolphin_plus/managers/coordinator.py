@@ -47,6 +47,7 @@ from ..common.consts import (
     CLOCK_HOURS_ICON,
     CLOCK_HOURS_NONE,
     CLOCK_HOURS_TEXT,
+    CONF_QUEUED_CYCLE_TIME,
     CONFIGURATION_URL,
     DATA_CYCLE_INFO_CLEANING_MODE,
     DATA_CYCLE_INFO_CLEANING_MODE_DURATION,
@@ -241,6 +242,7 @@ class MyDolphinPlusCoordinator(DataUpdateCoordinator):
 
     async def initialize(self):
         self._build_data_mapping()
+        self._restore_queued_cycle_time()
 
         self._create_power_supply_device()
 
@@ -252,6 +254,15 @@ class MyDolphinPlusCoordinator(DataUpdateCoordinator):
         await self.async_request_refresh()
 
         await self._api.initialize()
+
+    def _restore_queued_cycle_time(self):
+        """Queue again a cycle time set while the robot was idle."""
+        queued = self.config_entry.options.get(CONF_QUEUED_CYCLE_TIME)
+
+        if isinstance(queued, int) and queued > 0:
+            _LOGGER.info(f"Restoring cycle time queued while idle, {queued} minutes")
+
+            self._aws_client.queue_cycle_time(queued)
 
     def _load_signal_handlers(self):
         @callback
@@ -543,6 +554,10 @@ class MyDolphinPlusCoordinator(DataUpdateCoordinator):
         so entities can quickly look up their parameters.
         """
         self._reconnect_if_stuck()
+
+        # A queued cycle time is gone from the client once the robot got it
+        if self._aws_client.queued_cycle_time is None:
+            self._clear_persisted_cycle_time()
 
         try:
             api_connected = self._api.status == ConnectivityStatus.CONNECTED
@@ -1065,11 +1080,28 @@ class MyDolphinPlusCoordinator(DataUpdateCoordinator):
             CalculatedState.INIT,
         ):
             self._aws_client.set_cycle_time(int(cycle_time))
+            self._clear_persisted_cycle_time()
 
         else:
             # The robot ignores a new cycle time while idle, so queue it and
             # send it the moment it starts up for its next clean
             self._aws_client.queue_cycle_time(int(cycle_time))
+            self._persist_queued_cycle_time(int(cycle_time))
+
+    def _persist_queued_cycle_time(self, cycle_time: int):
+        options = dict(self.config_entry.options)
+        options[CONF_QUEUED_CYCLE_TIME] = cycle_time
+
+        self.hass.config_entries.async_update_entry(self.config_entry, options=options)
+
+    def _clear_persisted_cycle_time(self):
+        if CONF_QUEUED_CYCLE_TIME not in self.config_entry.options:
+            return
+
+        options = dict(self.config_entry.options)
+        options.pop(CONF_QUEUED_CYCLE_TIME)
+
+        self.hass.config_entries.async_update_entry(self.config_entry, options=options)
 
     async def _reset_filter_indicator(self, _entity_description: EntityDescription):
         _LOGGER.debug("Reset filter bag indicator")

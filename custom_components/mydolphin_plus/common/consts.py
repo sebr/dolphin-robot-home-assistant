@@ -14,6 +14,10 @@ INVALID_TOKEN_SECTION = "https://github.com/sh00t2kill/dolphin-robot#invalid-tok
 CONF_TITLE = "title"
 CONF_OTP = "otp"
 
+# A cycle time set while the robot is idle, kept in the entry's options so
+# it survives a Home Assistant restart until the robot starts its next clean
+CONF_QUEUED_CYCLE_TIME = "queued_cycle_time"
+
 INITIAL_TOKENS_KEY = "__initial_tokens__"
 
 SIGNAL_DEVICE_NEW = f"{DOMAIN}_NEW_DEVICE_SIGNAL"

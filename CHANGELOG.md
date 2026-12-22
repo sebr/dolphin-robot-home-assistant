@@ -3,6 +3,7 @@
 ## Unreleased
 
 - The Cycle Time number can be set while the robot is idle again: the robot firmware ignores a cycle-time write while idle, so instead of rejecting the change the integration queues it and sends it the moment the robot starts up for its next clean. The number shows the queued time with a `queued_for_next_clean` attribute until the robot confirms it
+- The queued cycle time is kept in the config entry's options, so it survives a Home Assistant restart and is restored on startup until the robot has received it
 
 - Log the reason when a connection status repeats, for both the Maytronics API and AWS IoT; the check was inverted, so repeated failures logged only `Status is Failed to access API` with no cause
 - Setup and reauthentication no longer report a valid login code as invalid when Maytronics refuses the account request (for example HTTP 403 from `authenticate-user`). The flow returns to the email step with a clear error so you can request a new code, since an accepted code cannot be used twice. A login session Cognito no longer accepts also returns to the email step. A Cognito network fault, server error or throttling keeps the code step with `cannot_connect` so you can retry the same code

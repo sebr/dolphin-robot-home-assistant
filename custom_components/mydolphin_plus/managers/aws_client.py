@@ -603,6 +603,9 @@ class AWSClient:
         # A time set here wins over the mode's own time from a recent start
         self._started_mode = None
 
+        # and over a time still queued from while the robot was idle
+        self._queued_cycle_time = None
+
         data = {
             DATA_SECTION_CYCLE_INFO: {
                 DATA_CYCLE_INFO_CLEANING_MODE_DURATION: cycle_time,
