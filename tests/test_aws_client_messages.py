@@ -29,6 +29,7 @@ def _client(hass: HomeAssistant) -> tuple[AWSClient, list[dict]]:
     client._robot_family = None
     client._started_mode = None
     client._started_at = 0.0
+    client._queued_cycle_time = None
     client._on_data_update_callback = lambda: None
     client._send_desired_command = sent.append
 
@@ -136,4 +137,41 @@ def test_repeated_status_log_includes_message(
     assert messages == [
         f"Status is {ConnectivityStatus.FAILED}, connection interrupted",
         f"Status is {ConnectivityStatus.FAILED}",
+    ]
+
+
+async def test_queued_cycle_time_is_sent_when_robot_starts_up(
+    hass: HomeAssistant,
+) -> None:
+    """A cycle time queued while idle goes to the robot at its next start."""
+    client, sent = _client(hass)
+
+    client.queue_cycle_time(90)
+
+    assert sent == []
+    assert client.data["cycleInfo"]["cleaningMode"]["cycleTime"] == 90
+
+    await _report_robot_state(hass, client, "init")
+
+    assert sent == [{"cycleInfo": {"cycleTime": 90}}]
+
+    await _report_robot_state(hass, client, "init")
+
+    assert len(sent) == 1
+
+
+async def test_queued_cycle_time_wins_over_the_mode_time(
+    hass: HomeAssistant,
+) -> None:
+    """A start from Home Assistant uses the queued time, not the mode's own."""
+    client, sent = _client(hass)
+
+    client.queue_cycle_time(90)
+    client.set_cleaning_mode(CleanModes.FAST_MODE)
+
+    await _report_robot_state(hass, client, "init")
+
+    assert sent == [
+        {"cleaningMode": {"mode": "short"}},
+        {"cycleInfo": {"cycleTime": 90}},
     ]

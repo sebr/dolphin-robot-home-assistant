@@ -286,9 +286,6 @@
     "robot_already_set_up": {
       "message": "Ce robot est déjà configuré sous le nom {title}. Supprimez cette entrée pour que les deux ne se disputent plus le robot."
     },
-    "cycle_time_needs_cleaning": {
-      "message": "Le robot n'accepte une nouvelle durée de cycle que pendant le nettoyage."
-    },
     "robot_offline": {
       "message": "Le robot est hors ligne. Vérifiez que le bloc d'alimentation est allumé et connecté au Wi-Fi."
     }
